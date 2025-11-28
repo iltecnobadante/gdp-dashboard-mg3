@@ -2,17 +2,18 @@ import streamlit as st
 import requests
 import pandas as pd
 from requests.auth import HTTPBasicAuth
+import time
 
-# ------------------------------------
+# ------------------------------------------------
 # CONFIGURAZIONE PRESTASHOP
-# ------------------------------------
-PS_API_URL = "https://shop.maggio3.it/api"   # <<--- sostituisci con tuo shop
-PS_API_KEY = "N5QYXQ726LHD838W1V1GF7HU81JDTWWB"             # <<--- metti qui la tua key
+# ------------------------------------------------
+PS_API_URL = "https://shop.maggio3.it/api"
+PS_API_KEY = "N5QYXQ726LHD838W1V1GF7HU81JDTWWB"
 
-# ------------------------------------
-# FUNZIONI API PRESTASHOP
-# ------------------------------------
-def get_orders(limit=100):
+# ------------------------------------------------
+# API CALL
+# ------------------------------------------------
+def get_orders(limit=200):
     params = {
         "display": "full",
         "sort": "[id_DESC]",
@@ -25,53 +26,106 @@ def get_orders(limit=100):
     return r.json().get("orders", [])
 
 
+# -------- Convertiamo dati in DataFrame utilizzabile
 def to_dataframe(orders):
     rows = []
     for o in orders:
         rows.append({
             "ID": int(o["id"]),
-            "Data": o.get("date_add",""),
-            "Prezzo": float(o.get("total_paid_tax_incl",0)),
+            "Data": pd.to_datetime(o.get("date_add", "")),
+            "Prezzo": float(o.get("total_paid_tax_incl", 0)),
             "Stato": o.get("current_state"),
-            "Cliente": o.get("id_customer")
+            "Cliente": o.get("id_customer"),
         })
-    df = pd.DataFrame(rows)
-    df["Data"] = pd.to_datetime(df["Data"])
-    return df.sort_values("Data")
+    return pd.DataFrame(rows).sort_values("Data")
 
 
-# ------------------------------------
-# UI STREAMLIT STYLE TIPO TEMPLATE GDP
-# ------------------------------------
-st.title("📦 Prestashop Order Dashboard")
-st.write("Dashboard basata su template GDP Streamlit")
-
-orders = get_orders(100)
+# ------------------------------------------------
+# UI DASHBOARD
+# ------------------------------------------------
+st.title("📦 Prestashop Dashboard — Analytics PRO")
+refresh = st.slider("⏳ Aggiorna automaticamente ogni (secondi)", 0, 60, 10)
+orders = get_orders()
 df = to_dataframe(orders)
 
-# 💥 SLIDER RANGE DATE (come GDP YEARS)
-date_min, date_max = st.slider(
+
+# FILTRO PER STATO ORDINE
+st.subheader("🔍 Filtra per stato ordine")
+stati = ["Tutti"] + sorted(df["Stato"].unique())
+stato_selezionato = st.selectbox("Seleziona stato", stati)
+
+if stato_selezionato != "Tutti":
+    df = df[df["Stato"] == stato_selezionato]
+
+
+# FILTRO PER RANGE DATE
+data_i, data_f = st.date_input(
     "Intervallo date",
-    min_value=df["Data"].min().date(),
-    max_value=df["Data"].max().date(),
-    value=(df["Data"].min().date(), df["Data"].max().date())
+    [df["Data"].min().date(), df["Data"].max().date()]
 )
+df = df[(df["Data"].dt.date >= data_i) & (df["Data"].dt.date <= data_f)]
 
-# filtra dataset
-filtro = df[(df["Data"].dt.date >= date_min) & (df["Data"].dt.date <= date_max)]
+# ------------------------------
+# KPI principali
+# ------------------------------
+st.subheader("📊 KPI Vendite")
+col1, col2, col3 = st.columns(3)
+col1.metric("Totale vendite", f"{df['Prezzo'].sum():.2f} €")
+col2.metric("Ordini totali", len(df))
+col3.metric("AOV medio", f"{df['Prezzo'].mean():.2f} €")
 
-# 👁️ tabella ordini
-st.subheader("📋 Ordini filtrati")
-st.dataframe(filtro, width="stretch")
 
-# 📈 GRAFICO ORDINI (→ rimpiazza GDP chart)
-st.subheader("📊 Valore ordini nel tempo")
-grafico = filtro.groupby("Data")["Prezzo"].sum()
+# ------------------------------
+# Grafico vendite nel tempo
+# ------------------------------
+st.subheader("📈 Vendite giornaliere")
+grafico = df.groupby(df["Data"].dt.date)["Prezzo"].sum()
 st.line_chart(grafico)
 
-# CARDS KPI tipo dashboard
-st.subheader("📌 KPI sintetici")
-col1, col2, col3 = st.columns(3)
-col1.metric("Totale vendite", f"{grafico.sum():.2f} €")
-col2.metric("N° ordini", len(filtro))
-col3.metric("Media scontrino", f"{grafico.mean():.2f} €")
+
+# ------------------------------
+# CUSTOMER VIEW
+# ------------------------------
+st.subheader("🧑‍🤝‍🧑 Customer Analytics")
+customer_stats = df.groupby("Cliente")["Prezzo"].agg(["count","sum","mean"]).sort_values("sum", ascending=False)
+st.dataframe(customer_stats, width="stretch")
+
+
+# ------------------------------
+# PRODUCT ANALYTICS
+# ------------------------------
+st.subheader("📦 Product Performance")
+
+def get_order_details(order_id):
+    r = requests.get(f"{PS_API_URL}/order_details",
+        auth=HTTPBasicAuth(PS_API_KEY, ""),
+        params={"filter[id_order]": order_id, "display":"full","output_format":"JSON"})
+    try:
+        return r.json().get("order_details",[])
+    except:
+        return []
+
+# Estrazione prodotti aggregata
+product_rows=[]
+for oid in df["ID"]:
+    for p in get_order_details(oid):
+        product_rows.append({
+            "id_product": p["product_id"],
+            "name": p["product_name"],
+            "qty": float(p["product_quantity"]),
+            "total": float(p["total_price_tax_incl"])
+        })
+
+if product_rows:
+    prod_df = pd.DataFrame(product_rows)
+    products = prod_df.groupby("name")[["qty","total"]].sum().sort_values("total", ascending=False)
+    st.bar_chart(products["total"])
+    st.write(products)
+
+
+# ------------------------------
+# AUTO REFRESH realtime
+# ------------------------------
+if refresh > 0:
+    time.sleep(refresh)
+    st.rerun()
