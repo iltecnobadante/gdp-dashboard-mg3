@@ -7,8 +7,8 @@ from datetime import datetime, timedelta
 # ------------------------------------------------
 # CONFIG PRESTASHOP
 # ------------------------------------------------
-PS_API_URL = "https://shop.maggio3.it/api"
-PS_API_KEY = "N5QYXQ726LHD838W1V1GF7HU81JDTWWB"
+PS_API_URL = "https://villabebegiokids.it/api"
+PS_API_KEY = "CXPZQDZXPYZHHI38UZJ4NV4YV91Q7R1G"
 
 # ------------------------------------------------
 # API BASE
