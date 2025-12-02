@@ -98,8 +98,8 @@ def build_dataframe(orders, state_map, cust_map):
 # ======================================================
 # 🚀 UI STREAMLIT
 # ======================================================
-st.set_page_config(page_title="Prestashop Dashboard", layout="wide")
-st.title("📦 Prestashop Dashboard — Analytics Completa")
+st.set_page_config(page_title="MAGGIO 3 B2B WEB", layout="wide")
+st.title("📦 MAGGIO 3 B2B WEB Dashboard")
 
 # 1) Carico dati API
 with st.spinner("Caricamento dati da Prestashop..."):
